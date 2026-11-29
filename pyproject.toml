@@ -1,0 +1,21 @@
+[project]
+name = "kandinsky-imagesr"
+version = "0.1.0"
+description = "CLI wrapper for Kandinsky-ImageSR-2.0-GGUF"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch",
+    "huggingface-hub",
+    "kandinsky-image-sr[gguf] @ https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF/resolve/main/python/kandinsky_image_sr-1.1.1-py3-none-any.whl",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
+    "python-multipart>=0.0.34",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

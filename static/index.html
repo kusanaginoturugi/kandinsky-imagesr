@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kandinsky ImageSR 2.0 GGUF — Super-Resolution Demo</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131822;
+    --panel-2: #1a2130;
+    --border: #263042;
+    --text: #e6ecf5;
+    --muted: #8b98ad;
+    --accent: #5b9cff;
+    --accent-2: #38d9a9;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    height: 100vh;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .brand h1 {
+    font-size: 16px;
+    margin: 0 0 4px;
+    letter-spacing: 0.02em;
+  }
+  .brand .sub {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f59f00;
+    flex-shrink: 0;
+  }
+  .dot.ready { background: var(--accent-2); }
+  .dot.err { background: var(--danger); }
+
+  .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 10px;
+    padding: 16px 12px;
+    text-align: center;
+    cursor: pointer;
+    background: rgba(91, 156, 255, 0.04);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: rgba(91, 156, 255, 0.12);
+  }
+  .dropzone .title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .dropzone .hint { font-size: 11px; color: var(--muted); }
+  .preview-thumb {
+    margin-top: 10px;
+    max-width: 100%;
+    max-height: 120px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    display: none;
+  }
+
+  .section-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .seg button, .btn-ghost {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .seg button:hover, .btn-ghost:hover {
+    border-color: var(--accent);
+  }
+  .seg button.active {
+    background: var(--accent);
+    color: #08101d;
+    border-color: var(--accent);
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .slider-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+  .slider-val {
+    min-width: 24px;
+    text-align: right;
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  .btn-primary {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #5b9cff, #38d9a9);
+    color: #071019;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.08s;
+  }
+  .btn-primary:hover:not(:disabled) { opacity: 0.92; }
+  .btn-primary:active:not(:disabled) { transform: scale(0.99); }
+  .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .metrics {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .metrics .row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .metrics .k { color: var(--muted); }
+  .metrics .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .error-box {
+    display: none;
+    background: rgba(255, 107, 107, 0.14);
+    border: 1px solid var(--danger);
+    color: #ffc9c9;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    word-break: break-word;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .toggle-row input { accent-color: var(--accent); }
+
+  /* Main stage */
+  .stage-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(91, 156, 255, 0.06), transparent 45%),
+      repeating-conic-gradient(#121620 0% 25%, #0e1119 0% 50%) 50% / 24px 24px;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: rgba(19, 24, 34, 0.92);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    z-index: 20;
+    flex-wrap: wrap;
+  }
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tool-btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tool-btn:hover { border-color: var(--accent); }
+  .tool-btn.active {
+    background: var(--accent);
+    color: #08101d;
+    border-color: var(--accent);
+  }
+  .zoom-readout {
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    min-width: 54px;
+    text-align: center;
+    color: var(--accent-2);
+  }
+
+  .viewport {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    cursor: grab;
+  }
+  .viewport.grabbing { cursor: grabbing; }
+  .viewport.loupe-mode { cursor: none; }
+
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--muted);
+    pointer-events: none;
+    text-align: center;
+    padding: 24px;
+  }
+  .empty-state .big {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .canvas-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+    display: none;
+  }
+  .canvas-layer img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
+  }
+  #beforeImg.pixelated {
+    image-rendering: pixelated;
+  }
+
+  /* Split divider overlay (screen-space synced to image-space) */
+  .split-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 10px rgba(0, 0, 0, 0.85);
+    z-index: 12;
+    cursor: ew-resize;
+    display: none;
+  }
+  .split-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: rgba(11, 14, 20, 0.88);
+    border: 2px solid #fff;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+    cursor: ew-resize;
+  }
+  .split-hit {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -16px;
+    width: 34px;
+    cursor: ew-resize;
+  }
+
+  .corner-badge {
+    position: absolute;
+    top: 14px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(11, 14, 20, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    pointer-events: none;
+    z-index: 10;
+    display: none;
+  }
+  .badge-left { left: 14px; color: #ffd166; }
+  .badge-right { right: 14px; color: var(--accent-2); }
+
+  /* Loupe magnifier */
+  .loupe {
+    position: absolute;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    border: 2.5px solid #fff;
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.75), inset 0 0 0 1px rgba(0,0,0,0.5);
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 15;
+    display: none;
+    background: #000;
+  }
+  .loupe-inner {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+  .loupe-label {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(11, 14, 20, 0.82);
+    color: var(--accent-2);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 14, 20, 0.72);
+    backdrop-filter: blur(4px);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 30;
+  }
+  .spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid rgba(255, 255, 255, 0.18);
+    border-top-color: var(--accent-2);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .help-bar {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(11, 14, 20, 0.82);
+    border: 1px solid var(--border);
+    border-radius: 99px;
+    padding: 5px 14px;
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+    z-index: 10;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>Kandinsky ImageSR 2.0</h1>
+      <div class="sub">GGUF Q8_0 Local Super-Resolution</div>
+    </div>
+
+    <div class="status-pill" id="statusPill">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">モデル状態を確認中...</span>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      <div class="title">画像をドロップ / クリックして選択</div>
+      <div class="hint">PNG / JPEG / WebP（Ctrl+V 貼り付けも可）</div>
+      <img id="previewThumb" class="preview-thumb" alt="preview" />
+      <input type="file" id="fileInput" accept="image/*" hidden />
+    </div>
+
+    <div>
+      <div class="section-label">Upscale Factor</div>
+      <div class="seg" id="scaleSeg">
+        <button data-scale="1">×1 高画質化</button>
+        <button data-scale="2" class="active">×2</button>
+        <button data-scale="4">×4</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Creativity (0: 忠実 〜 8: 描き込み強)</div>
+      <div class="slider-row">
+        <input type="range" id="creativity" min="0" max="8" step="1" value="4" />
+        <span class="slider-val" id="creativityVal">4</span>
+      </div>
+    </div>
+
+    <label class="toggle-row">
+      <span>Before をピクセル等倍表示 (粗さを強調)</span>
+      <input type="checkbox" id="pixelatedToggle" checked />
+    </label>
+
+    <button class="btn-primary" id="runBtn" disabled>アップスケール実行</button>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <div class="metrics" id="metrics">
+      <div class="row"><span class="k">Before</span><span class="v" id="mBefore">-</span></div>
+      <div class="row"><span class="k">After</span><span class="v" id="mAfter">-</span></div>
+      <div class="row"><span class="k">ピクセル数</span><span class="v" id="mRatio">-</span></div>
+      <div class="row"><span class="k">推論時間</span><span class="v" id="mTime">-</span></div>
+      <button class="btn-ghost" id="downloadBtn" style="margin-top:4px;">高解像度 PNG を保存</button>
+    </div>
+  </aside>
+
+  <main class="stage-wrap">
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <button class="tool-btn active" data-mode="split">Split 仕切り比較</button>
+        <button class="tool-btn" data-mode="loupe">Loupe ルーペ</button>
+        <button class="tool-btn" data-mode="hold">Hold 長押し切替</button>
+      </div>
+      <div class="toolbar-group">
+        <button class="tool-btn" id="zoomOutBtn">−</button>
+        <span class="zoom-readout" id="zoomReadout">100%</span>
+        <button class="tool-btn" id="zoomInBtn">＋</button>
+        <button class="tool-btn" data-zoom="fit">Fit</button>
+        <button class="tool-btn" data-zoom="1">100%</button>
+        <button class="tool-btn" data-zoom="2">200%</button>
+        <button class="tool-btn" data-zoom="4">400%</button>
+        <button class="tool-btn" data-zoom="8">800%</button>
+      </div>
+    </div>
+
+    <div class="viewport" id="viewport">
+      <div class="empty-state" id="emptyState">
+        <div class="big">左から画像をアップロードしてアップスケール</div>
+        <div>マウスホイールで最大 1600% までズーム、ドラッグで移動、仕切りやルーペで細部を比較できる。</div>
+      </div>
+
+      <div class="canvas-layer" id="canvasLayer">
+        <img id="beforeImg" class="pixelated" alt="before" />
+        <img id="afterImg" alt="after" />
+      </div>
+
+      <div class="split-line" id="splitLine">
+        <div class="split-hit"></div>
+        <div class="split-handle">⇔</div>
+      </div>
+
+      <div class="corner-badge badge-left" id="badgeLeft">BEFORE</div>
+      <div class="corner-badge badge-right" id="badgeRight">AFTER (ImageSR 2.0)</div>
+
+      <div class="loupe" id="loupe">
+        <div class="loupe-inner" id="loupeInner">
+          <img id="loupeImg" alt="loupe" />
+        </div>
+        <div class="loupe-label">AFTER ×2</div>
+      </div>
+
+      <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <div id="loadingText" style="font-weight:600;">推論中...</div>
+      </div>
+
+      <div class="help-bar" id="helpBar">
+        ホイール: ズーム / ドラッグ: 移動 / 仕切りハンドル: 左右比較 / Space: Before・After 瞬時切替
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const dropzone = document.getElementById("dropzone");
+  const fileInput = document.getElementById("fileInput");
+  const previewThumb = document.getElementById("previewThumb");
+  const scaleSeg = document.getElementById("scaleSeg");
+  const creativityInput = document.getElementById("creativity");
+  const creativityVal = document.getElementById("creativityVal");
+  const pixelatedToggle = document.getElementById("pixelatedToggle");
+  const runBtn = document.getElementById("runBtn");
+  const errorBox = document.getElementById("errorBox");
+  const metrics = document.getElementById("metrics");
+  const downloadBtn = document.getElementById("downloadBtn");
+
+  const statusDot = document.getElementById("statusDot");
+  const statusText = document.getElementById("statusText");
+
+  const viewport = document.getElementById("viewport");
+  const emptyState = document.getElementById("emptyState");
+  const canvasLayer = document.getElementById("canvasLayer");
+  const beforeImg = document.getElementById("beforeImg");
+  const afterImg = document.getElementById("afterImg");
+  const splitLine = document.getElementById("splitLine");
+  const badgeLeft = document.getElementById("badgeLeft");
+  const badgeRight = document.getElementById("badgeRight");
+  const loupe = document.getElementById("loupe");
+  const loupeInner = document.getElementById("loupeInner");
+  const loupeImg = document.getElementById("loupeImg");
+  const loadingOverlay = document.getElementById("loadingOverlay");
+  const loadingText = document.getElementById("loadingText");
+  const zoomReadout = document.getElementById("zoomReadout");
+
+  let selectedFile = null;
+  let scale = 2;
+  let mode = "split"; // split | loupe | hold
+  let holdBefore = false;
+
+  // Image geometry (displayed in After's pixel coordinate space)
+  let imgW = 0;
+  let imgH = 0;
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let splitRatio = 0.5; // 0..1 relative to viewport width
+  let lastResult = null;
+
+  // Status polling
+  async function pollStatus() {
+    try {
+      const res = await fetch("/api/status");
+      const s = await res.json();
+      if (s.error) {
+        statusDot.className = "dot err";
+        statusText.textContent = "ロード失敗: " + s.error;
+      } else if (s.loaded) {
+        statusDot.className = "dot ready";
+        const vram = s.vram_free_mb != null ? ` / 空きVRAM ${(s.vram_free_mb/1024).toFixed(1)}GB` : "";
+        statusText.textContent = `準備完了 (${s.gpu || "CUDA"}${vram})`;
+      } else if (s.loading) {
+        statusDot.className = "dot";
+        statusText.textContent = "モデルを GPU にロード中...";
+        setTimeout(pollStatus, 1500);
+      } else {
+        statusDot.className = "dot";
+        statusText.textContent = "待機中（実行時にロード）";
+      }
+    } catch {
+      statusDot.className = "dot err";
+      statusText.textContent = "サーバー未接続";
+    }
+  }
+  pollStatus();
+
+  function showError(msg) {
+    if (!msg) {
+      errorBox.style.display = "none";
+      return;
+    }
+    errorBox.textContent = msg;
+    errorBox.style.display = "block";
+  }
+
+  function setFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    selectedFile = file;
+    const url = URL.createObjectURL(file);
+    previewThumb.src = url;
+    previewThumb.style.display = "inline-block";
+    runBtn.disabled = false;
+    showError("");
+  }
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+  });
+  window.addEventListener("paste", (e) => {
+    const items = e.clipboardData?.items || [];
+    for (const it of items) {
+      if (it.type.startsWith("image/")) {
+        setFile(it.getAsFile());
+        break;
+      }
+    }
+  });
+
+  scaleSeg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-scale]");
+    if (!btn) return;
+    scale = Number(btn.dataset.scale);
+    scaleSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
+  });
+
+  creativityInput.addEventListener("input", () => {
+    creativityVal.textContent = creativityInput.value;
+  });
+
+  pixelatedToggle.addEventListener("change", () => {
+    beforeImg.classList.toggle("pixelated", pixelatedToggle.checked);
+  });
+
+  // View rendering
+  function render() {
+    if (!imgW || !imgH) return;
+    canvasLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+    zoomReadout.textContent = `${Math.round(zoom * 100)}%`;
+
+    const vw = viewport.clientWidth;
+    const splitScreenX = splitRatio * vw;
+    splitLine.style.left = `${splitScreenX}px`;
+
+    if (mode === "split") {
+      splitLine.style.display = "block";
+      loupe.style.display = "none";
+      viewport.classList.remove("loupe-mode");
+      badgeLeft.style.display = "block";
+      badgeRight.style.display = "block";
+      badgeLeft.textContent = `BEFORE (${lastResult.before_width}×${lastResult.before_height})`;
+      badgeRight.textContent = `AFTER (${lastResult.after_width}×${lastResult.after_height})`;
+
+      if (holdBefore) {
+        afterImg.style.clipPath = "inset(0 0 0 100%)";
+      } else {
+        // Convert viewport split X to image-local X
+        const imgSplitX = (splitScreenX - panX) / zoom;
+        const pct = Math.max(0, Math.min(100, (imgSplitX / imgW) * 100));
+        afterImg.style.clipPath = `inset(0 0 0 ${pct}%)`;
+      }
+    } else if (mode === "loupe") {
+      splitLine.style.display = "none";
+      viewport.classList.add("loupe-mode");
+      badgeLeft.style.display = "block";
+      badgeRight.style.display = "none";
+      badgeLeft.textContent = `BASE: BEFORE / ルーペ内: AFTER (×2拡大)`;
+      afterImg.style.clipPath = "inset(0 0 0 100%)";
+    } else {
+      splitLine.style.display = "none";
+      loupe.style.display = "none";
+      viewport.classList.remove("loupe-mode");
+      badgeLeft.style.display = "block";
+      badgeRight.style.display = "none";
+      if (holdBefore) {
+        afterImg.style.clipPath = "inset(0 0 0 100%)";
+        badgeLeft.textContent = `BEFORE (${lastResult.before_width}×${lastResult.before_height})`;
+      } else {
+        afterImg.style.clipPath = "inset(0 0 0 0)";
+        badgeLeft.textContent = `AFTER (${lastResult.after_width}×${lastResult.after_height}) — 長押しで Before`;
+      }
+    }
+  }
+
+  function fitToViewport() {
+    if (!imgW || !imgH) return;
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    const pad = 40;
+    zoom = Math.min((vw - pad) / imgW, (vh - pad) / imgH, 2);
+    panX = (vw - imgW * zoom) / 2;
+    panY = (vh - imgH * zoom) / 2;
+    render();
+  }
+
+  function setZoomCentered(nextZoom, cx = viewport.clientWidth / 2, cy = viewport.clientHeight / 2) {
+    if (!imgW) return;
+    const clamped = Math.max(0.15, Math.min(16, nextZoom));
+    const imgX = (cx - panX) / zoom;
+    const imgY = (cy - panY) / zoom;
+    zoom = clamped;
+    panX = cx - imgX * zoom;
+    panY = cy - imgY * zoom;
+    render();
+  }
+
+  // Toolbar controls
+  document.querySelectorAll(".tool-btn[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      mode = btn.dataset.mode;
+      document.querySelectorAll(".tool-btn[data-mode]").forEach((b) =>
+        b.classList.toggle("active", b === btn)
+      );
+      render();
+    });
+  });
+
+  document.querySelectorAll(".tool-btn[data-zoom]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.zoom === "fit") {
+        fitToViewport();
+      } else {
+        setZoomCentered(Number(btn.dataset.zoom));
+      }
+    });
+  });
+  document.getElementById("zoomInBtn").addEventListener("click", () => setZoomCentered(zoom * 1.4));
+  document.getElementById("zoomOutBtn").addEventListener("click", () => setZoomCentered(zoom / 1.4));
+
+  // Mouse wheel zoom around cursor
+  viewport.addEventListener("wheel", (e) => {
+    if (!imgW) return;
+    e.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+    setZoomCentered(zoom * factor, cx, cy);
+  }, { passive: false });
+
+  // Drag: split handle vs pan vs hold
+  let dragKind = null; // "split" | "pan"
+  let startX = 0;
+  let startY = 0;
+  let startPanX = 0;
+  let startPanY = 0;
+
+  splitLine.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    dragKind = "split";
+  });
+
+  viewport.addEventListener("mousedown", (e) => {
+    if (!imgW || e.button !== 0) return;
+    if (mode === "hold") {
+      holdBefore = true;
+      render();
+    }
+    dragKind = "pan";
+    startX = e.clientX;
+    startY = e.clientY;
+    startPanX = panX;
+    startPanY = panY;
+    viewport.classList.add("grabbing");
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!imgW) return;
+    const rect = viewport.getBoundingClientRect();
+    const vx = e.clientX - rect.left;
+    const vy = e.clientY - rect.top;
+
+    if (dragKind === "split") {
+      splitRatio = Math.max(0.02, Math.min(0.98, vx / rect.width));
+      render();
+      return;
+    }
+    if (dragKind === "pan") {
+      panX = startPanX + (e.clientX - startX);
+      panY = startPanY + (e.clientY - startY);
+      render();
+    }
+    if (mode === "loupe") {
+      const inside = vx >= 0 && vy >= 0 && vx <= rect.width && vy <= rect.height;
+      loupe.style.display = inside ? "block" : "none";
+      if (inside) {
+        const size = 240;
+        const half = size / 2;
+        loupe.style.left = `${vx - half}px`;
+        loupe.style.top = `${vy - half}px`;
+        const loupeZoom = zoom * 2;
+        const imgX = (vx - panX) / zoom;
+        const imgY = (vy - panY) / zoom;
+        const lx = half - imgX * loupeZoom;
+        const ly = half - imgY * loupeZoom;
+        loupeInner.style.transform = `translate(${lx}px, ${ly}px) scale(${loupeZoom})`;
+      }
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    dragKind = null;
+    viewport.classList.remove("grabbing");
+    if (holdBefore && mode === "hold") {
+      holdBefore = false;
+      render();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && imgW && !e.repeat) {
+      e.preventDefault();
+      holdBefore = true;
+      render();
+    } else if (e.key === "ArrowLeft" && mode === "split") {
+      splitRatio = Math.max(0.02, splitRatio - 0.02);
+      render();
+    } else if (e.key === "ArrowRight" && mode === "split") {
+      splitRatio = Math.min(0.98, splitRatio + 0.02);
+      render();
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space" && holdBefore) {
+      holdBefore = false;
+      render();
+    }
+  });
+
+  window.addEventListener("resize", () => render());
+
+  // Upscale request
+  runBtn.addEventListener("click", async () => {
+    if (!selectedFile) return;
+    showError("");
+    runBtn.disabled = true;
+    loadingOverlay.style.display = "flex";
+    const tStart = performance.now();
+    const timer = setInterval(() => {
+      const sec = ((performance.now() - tStart) / 1000).toFixed(1);
+      loadingText.textContent = `×${scale} アップスケール推論中... (${sec}s)`;
+    }, 100);
+
+    try {
+      const fd = new FormData();
+      fd.append("file", selectedFile);
+      fd.append("scale", String(scale));
+      fd.append("creativity", String(creativityInput.value));
+
+      const res = await fetch("/api/upscale", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+      lastResult = data;
+      imgW = data.after_width;
+      imgH = data.after_height;
+
+      // Load both images before displaying
+      await Promise.all([
+        new Promise((resolve, reject) => {
+          beforeImg.onload = resolve;
+          beforeImg.onerror = reject;
+          beforeImg.src = data.before_url;
+        }),
+        new Promise((resolve, reject) => {
+          afterImg.onload = resolve;
+          afterImg.onerror = reject;
+          afterImg.src = data.after_url;
+        }),
+      ]);
+
+      loupeImg.src = data.after_url;
+      beforeImg.style.width = `${imgW}px`;
+      beforeImg.style.height = `${imgH}px`;
+      afterImg.style.width = `${imgW}px`;
+      afterImg.style.height = `${imgH}px`;
+      loupeImg.style.width = `${imgW}px`;
+      loupeImg.style.height = `${imgH}px`;
+      canvasLayer.style.width = `${imgW}px`;
+      canvasLayer.style.height = `${imgH}px`;
+
+      emptyState.style.display = "none";
+      canvasLayer.style.display = "block";
+      splitRatio = 0.5;
+      fitToViewport();
+
+      // Update metrics
+      document.getElementById("mBefore").textContent = `${data.before_width} × ${data.before_height}`;
+      document.getElementById("mAfter").textContent = `${data.after_width} × ${data.after_height}`;
+      const pxRatio = ((data.after_width * data.after_height) / (data.before_width * data.before_height)).toFixed(1);
+      document.getElementById("mRatio").textContent = `${pxRatio}倍`;
+      document.getElementById("mTime").textContent = `${data.elapsed_seconds}s`;
+      metrics.style.display = "flex";
+      pollStatus();
+    } catch (err) {
+      showError(err.message || String(err));
+    } finally {
+      clearInterval(timer);
+      loadingOverlay.style.display = "none";
+      runBtn.disabled = false;
+    }
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!lastResult) return;
+    const a = document.createElement("a");
+    a.href = lastResult.after_url;
+    a.download = `${lastResult.filename}_x${lastResult.scale}_c${lastResult.creativity}.png`;
+    a.click();
+  });
+})();
+</script>
+</body>
+</html>
